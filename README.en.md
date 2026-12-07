@@ -58,6 +58,8 @@ Open an Android package and click **Install** in the toolbar. The built-in insta
 
 You can also configure an external command for Android in **Settings**. Alpine installation always uses an external command; configure it for your target environment. Settings lists the available placeholders and previews the command for the open package.
 
+By default the command runs directly and its output is captured into the app's own text window. If the command needs to be interacted with - a script that asks a question, a step that wants input typed in - tick **Run in a terminal window of its own** in Settings: every step is then started directly in a console window of its own, with no shell in between, and you can type into that window. It closes when the command finishes, and its output is not collected. Android and Alpine have their own switch.
+
 <details>
 <summary>Configuration file, adb lookup, and command placeholders</summary>
 
@@ -66,6 +68,8 @@ The app creates `apkinfo-config.json` next to `ApkInfo.exe` on its first run. Th
 The app looks for `adb` in this order: the path in Settings, `ADB`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `PATH`, and common SDK directories.
 
 External commands are started directly (no shell) with APK Info's own working directory, so packages on a network share - a WSL build on `\\wsl.localhost\...` included - install fine. Common placeholders are `{path}` (full package path), `{exe_dir}` (the folder holding ApkInfo.exe, for scripts that ship next to it), `{file_name}` (file name), `{package_name}` (package name), `{version}` (version), `{device}` (selected device serial), and `{adb}` (adb path). Use `"{path}"` in your command to handle paths with spaces.
+
+With **Run in a terminal window of its own** ticked nothing is captured: every step runs directly in a console window of its own, so the command has to be a real program (cmd builtins such as `echo` and `dir` cannot be used on their own), and `&&` is no longer handed to a shell - the app starts the steps one after another, one window each, and stops at the first non-zero exit code, exactly as `&&` does without the option. Starting without a shell is also what lets a package or an exe on a share (`\\wsl.localhost\...`) work in terminal mode: no drive letter has to be mapped.
 
 </details>
 

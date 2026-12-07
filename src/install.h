@@ -3,12 +3,16 @@
 // Two worlds, three cases:
 //   * Android package + built-in mode -> the install page drives adb itself
 //     (device list, wireless connect/pair, install, log).
-//   * Android package + command mode  -> the configured command line is run through
-//     cmd.exe, with {placeholders} expanded.
+//   * Android package + command mode  -> the configured command line is run with
+//     {placeholders} expanded.
 //   * Alpine package                  -> always the configured command line.
 //
-// The placeholder expansion and the bundle preparation are pure functions on
-// purpose: they are what the tests exercise, without an adb or a device.
+// A configured command runs either with its output captured (the viewer window) or,
+// when the setting asks for it, in a console window of its own - see split_steps(),
+// which is what a terminal-mode run feeds to process::run_in_console().
+//
+// The placeholder expansion, the step splitting and the bundle preparation are pure
+// functions on purpose: they are what the tests exercise, without an adb or a device.
 #pragma once
 
 #include <string>
@@ -26,11 +30,13 @@ enum class Mode {
 
 struct Settings {
     Mode android_mode = Mode::Builtin;
-    std::string android_command;  // used when android_mode == Command
-    std::string alpine_command;   // always used for Alpine packages
-    std::string adb_path;         // "" = look for adb automatically
+    std::string android_command;         // used when android_mode == Command
+    bool android_in_terminal = false;    // run android_command in a console of its own
+    std::string alpine_command;          // always used for Alpine packages
+    bool alpine_in_terminal = false;     // run alpine_command in a console of its own
+    std::string adb_path;                // "" = look for adb automatically
     adb::InstallOptions options{};
-    std::string device;           // last used serial, remembered across runs
+    std::string device;                  // last used serial, remembered across runs
 };
 
 // Values available to an external command as {name}.
@@ -98,12 +104,13 @@ struct Outcome {
 Outcome run_builtin(const Settings& settings, const std::string& adb, const std::string& serial,
                     const std::string& path, ContainerKind kind);
 
-// The configured command line, expanded and run through cmd.exe.
-// Splits a command line on "&&" into the steps to run in order (separators inside
-// quotes are left alone). Each step goes to CreateProcessW as it is - there is no
-// shell, which is what makes a UNC working directory such as a WSL share work.
+// The steps of a configured command line: it is split on "&&" into the commands to run
+// in order (separators inside quotes are left alone). Each step goes to CreateProcessW
+// as it is - there is no shell, which is what makes a UNC working directory such as a
+// WSL share work.
 std::vector<std::string> split_steps(const std::string& command);
 
+// Runs the steps with their output captured (stdout and stderr merged).
 Outcome run_command(const std::string& command, const Context& context);
 
 // The command a package would run in command mode, already expanded (settings page

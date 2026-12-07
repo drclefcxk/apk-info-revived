@@ -1050,7 +1050,9 @@ export component SettingsWindow inherits Window {
     in-out property <int> android-mode-index: 0;  // 0 = built-in, 1 = command
     in-out property <[string]> android-mode-options: ["内置安装器 / Built-in", "外部命令 / Command line"];
     in-out property <string> android-command;
+    in-out property <bool> android-in-terminal: false;   // run it in a console of its own
     in-out property <string> alpine-command;
+    in-out property <bool> alpine-in-terminal: false;
     in-out property <string> adb-path;
     in-out property <string> placeholder-help;
     in-out property <string> preview-text;
@@ -1061,6 +1063,7 @@ export component SettingsWindow inherits Window {
     in-out property <string> label-android-section: "Install button - Android packages";
     in-out property <string> label-android-mode: "Install method";
     in-out property <string> label-android-command: "Command line";
+    in-out property <string> label-in-terminal: "Run in a terminal window of its own";
     in-out property <string> label-alpine-section: "Install button - Alpine packages";
     in-out property <string> label-alpine-command: "Command line";
     in-out property <string> label-adb: "adb path (empty = search PATH and the SDK)";
@@ -1072,7 +1075,9 @@ export component SettingsWindow inherits Window {
     callback save-requested();
     callback cancel-requested();
     callback android-command-edited(string);
+    callback android-terminal-changed(bool);
     callback alpine-command-edited(string);
+    callback alpine-terminal-changed(bool);
     callback adb-path-edited(string);
 
     VerticalLayout {
@@ -1252,6 +1257,19 @@ export component SettingsWindow inherits Window {
                                 edited(text) => { root.android-command-edited(text); }
                             }
                         }
+                        // The command line only runs in Command mode, so the terminal
+                        // option that belongs to it is only offered there.
+                        HorizontalLayout {
+                            height: 26px;
+                            spacing: 8px;
+                            CheckBox {
+                                text: root.label-in-terminal;
+                                checked: root.android-in-terminal;
+                                enabled: root.android-mode-index == 1;
+                                toggled() => { root.android-terminal-changed(self.checked); }
+                            }
+                            Rectangle { horizontal-stretch: 1; background: transparent; }
+                        }
                     }
                 }
 
@@ -1294,6 +1312,16 @@ export component SettingsWindow inherits Window {
                                 font-size: 12px;
                                 edited(text) => { root.alpine-command-edited(text); }
                             }
+                        }
+                        HorizontalLayout {
+                            height: 26px;
+                            spacing: 8px;
+                            CheckBox {
+                                text: root.label-in-terminal;
+                                checked: root.alpine-in-terminal;
+                                toggled() => { root.alpine-terminal-changed(self.checked); }
+                            }
+                            Rectangle { horizontal-stretch: 1; background: transparent; }
                         }
                     }
                 }

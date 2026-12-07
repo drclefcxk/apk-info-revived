@@ -195,4 +195,44 @@ Result run(const std::string& command_line, int timeout_ms, const std::string& w
     return result;
 }
 
+ConsoleResult run_in_console(const std::vector<std::string>& command_lines, const std::string& working_directory) {
+    ConsoleResult result;
+    if (command_lines.empty()) {
+        result.error = "no command to run";
+        return result;
+    }
+
+    // No pipes and no inherited handles: each child is given a terminal of its own, so
+    // its stdio goes to that console and the user can type into it.
+    const std::wstring wide_directory = to_wide(working_directory);
+    for (const std::string& command_line : command_lines) {
+        std::wstring mutable_line = to_wide(command_line);
+        if (mutable_line.empty()) continue;
+
+        STARTUPINFOW startup{};
+        startup.cb = sizeof startup;
+
+        PROCESS_INFORMATION process{};
+        const BOOL created = CreateProcessW(nullptr, mutable_line.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE,
+                                            nullptr, wide_directory.empty() ? nullptr : wide_directory.c_str(),
+                                            &startup, &process);
+        if (!created) {
+            result.error = "could not start the process (error " + std::to_string(GetLastError()) + ")";
+            return result;   // started stays false unless an earlier step ran
+        }
+        result.started = true;
+        CloseHandle(process.hThread);
+
+        // The console belongs to the child, so this only asks Windows when the window is
+        // done - it does not read anything the child prints.
+        WaitForSingleObject(process.hProcess, INFINITE);
+        DWORD exit_code = 0;
+        const bool have_code = GetExitCodeProcess(process.hProcess, &exit_code) != FALSE;
+        CloseHandle(process.hProcess);
+        result.exit_code = have_code ? static_cast<int>(exit_code) : -1;
+        if (result.exit_code != 0) break;   // && semantics: stop at the first failure
+    }
+    return result;
+}
+
 }  // namespace apkinfo::process

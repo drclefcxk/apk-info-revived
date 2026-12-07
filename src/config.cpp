@@ -102,11 +102,17 @@ void read_install(const json::Value& node, Config* config) {
         if (const json::Value* command = android->find("command")) {
             settings.android_command = command->string_or(settings.android_command);
         }
+        if (const json::Value* terminal = android->find("openInTerminal")) {
+            settings.android_in_terminal = terminal->bool_or(false);
+        }
     }
     if (const json::Value* alpine = node.find("alpine"); alpine && alpine->is_object()) {
         // Alpine packages always go through the configured command.
         if (const json::Value* command = alpine->find("command")) {
             settings.alpine_command = command->string_or(settings.alpine_command);
+        }
+        if (const json::Value* terminal = alpine->find("openInTerminal")) {
+            settings.alpine_in_terminal = terminal->bool_or(false);
         }
     }
     if (const json::Value* options = node.find("options"); options && options->is_object()) {
@@ -125,10 +131,12 @@ void append_install(std::string* out, const install::Settings& settings) {
     *out += "    \"adbPath\": " + json::quote(settings.adb_path) + ",\n";
     *out += "    \"android\": {\n";
     *out += "      \"mode\": " + json::quote(install_mode_code(settings.android_mode)) + ",\n";
-    *out += "      \"command\": " + json::quote(settings.android_command) + "\n";
+    *out += "      \"command\": " + json::quote(settings.android_command) + ",\n";
+    *out += std::string("      \"openInTerminal\": ") + (settings.android_in_terminal ? "true" : "false") + "\n";
     *out += "    },\n";
     *out += "    \"alpine\": {\n";
-    *out += "      \"command\": " + json::quote(settings.alpine_command) + "\n";
+    *out += "      \"command\": " + json::quote(settings.alpine_command) + ",\n";
+    *out += std::string("      \"openInTerminal\": ") + (settings.alpine_in_terminal ? "true" : "false") + "\n";
     *out += "    },\n";
     *out += "    \"options\": {\n";
     *out += std::string("      \"replace\": ") + (settings.options.replace ? "true" : "false") + ",\n";
@@ -197,6 +205,7 @@ std::string write_document(const Config& current, bool with_path_note) {
     out += "    \"language: \\\"auto\\\" follows the Windows UI language, or force \\\"en\\\" / \\\"zh\\\".\",\n";
     out += "    \"androidVersions: SDK level -> the name shown after it, e.g. \\\"36\\\": \\\"16 (Baklava)\\\".\",\n";
     out += "    \"install.android.mode: \\\"builtin\\\" uses the install page, \\\"command\\\" runs the command.\",\n";
+    out += "    \"install.*.openInTerminal: true runs the command in a terminal window of its own (interactive).\",\n";
     out += "    \"install.*.command: placeholders {path} {dir} {file_name} {base_name} {extension} {size}\",\n";
     out += "    \"  {kind} {app_name} {package_name} {version} {version_code} {arch} {device} {adb}.\",\n";
     out += "    \"Add future Android releases here - no rebuild needed. Delete the file to restore defaults.\"";

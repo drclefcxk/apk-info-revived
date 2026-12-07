@@ -271,6 +271,31 @@ void test_prepare(const char* bundle) {
     apkinfo::install::cleanup(extracted);
 }
 
+void test_terminal_run() {
+    // A terminal-mode run feeds the steps of the command to process::run_in_console(),
+    // which starts each one directly: no shell, no wrapper, nothing to quote.
+    const std::string command = apkinfo::install::expand(
+        "adb push \"{path}\" /tmp/x && adb shell apk add /tmp/x", apkinfo::install::make_context(android_document(), "", ""));
+    const std::vector<std::string> steps = apkinfo::install::split_steps(command);
+    check(steps.size() == 2, "a chain becomes two console runs");
+    if (steps.size() == 2) {
+        check(steps[0] == "adb push \"C:\\roms\\My App\\myapp-1.2.3.apk\" /tmp/x",
+              "the first step is the command as it was written: " + steps[0]);
+        check(steps[1].find("adb shell apk add") == 0, "the second step is not wrapped in anything: " + steps[1]);
+    }
+    // Nothing is added around a command: what runs in the terminal is exactly what the
+    // settings page previews (that is the point of not going through a shell).
+    for (const std::string& step : steps) {
+        check(step.find("cmd") == std::string::npos && step.find("pushd") == std::string::npos,
+              "no shell and no drive mapping is inserted: " + step);
+    }
+
+    // Starting nothing, or a program that does not exist, is reported without a window.
+    check(!apkinfo::process::run_in_console({}).started, "an empty step list does not start anything");
+    const apkinfo::process::ConsoleResult missing = apkinfo::process::run_in_console({"apkinfo-no-such-program.exe"});
+    check(!missing.started && !missing.error.empty(), "a missing program is reported: " + missing.error);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -287,6 +312,7 @@ int main(int argc, char** argv) {
     test_parse_devices();
     test_parse_mdns();
     test_split_steps();
+    test_terminal_run();
     test_unc_working_directory();
     test_prepare(argc > 1 ? argv[1] : nullptr);
     std::printf("%d checks, %d failures\n", checks, failures);

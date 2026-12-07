@@ -119,6 +119,35 @@ void test_creation_and_reading() {
     apkinfo::reload_config();
 }
 
+void test_install_settings() {
+    const std::string path = apkinfo::config_path();
+
+    // Both command sections carry their own "run in a terminal" flag.
+    write_file(path,
+               "{\n  \"install\": {\n"
+               "    \"android\": { \"mode\": \"command\", \"command\": \"X\", \"openInTerminal\": true },\n"
+               "    \"alpine\": { \"command\": \"Y\", \"openInTerminal\": true }\n"
+               "  }\n}\n");
+    apkinfo::reload_config();
+    check(apkinfo::config().install.android_mode == apkinfo::install::Mode::Command, "the mode is still read");
+    check(apkinfo::config().install.android_command == "X", "the Android command is read");
+    check(apkinfo::config().install.android_in_terminal, "openInTerminal is read for Android");
+    check(apkinfo::config().install.alpine_in_terminal, "openInTerminal is read for Alpine");
+
+    check(apkinfo::save_config(), "save_config writes the install section");
+    const std::string saved = read_file(path);
+    check(saved.find("\"openInTerminal\": true") != std::string::npos, "the terminal option is written back");
+
+    // Absent from the file means off, which keeps every older config valid.
+    write_file(path, "{\"install\": {\"android\": {\"command\": \"X\"}}}");
+    apkinfo::reload_config();
+    check(!apkinfo::config().install.android_in_terminal, "a missing openInTerminal means off");
+    check(!apkinfo::config().install.alpine_in_terminal, "the Alpine default is off");
+
+    std::remove(path.c_str());
+    apkinfo::reload_config();
+}
+
 void test_migration() {
     const std::string directory = apkinfo::versions::executable_directory();
     const std::string config = apkinfo::config_path();
@@ -163,6 +192,7 @@ void test_i18n_preference() {
 int main() {
     test_json();
     test_creation_and_reading();
+    test_install_settings();
     test_migration();
     test_language_preference_codes();
     test_i18n_preference();

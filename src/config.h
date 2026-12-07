@@ -9,8 +9,8 @@
 //       "androidVersions": { "34": "14", "35": "15" },
 //       "install": {
 //         "adbPath": "",
-//         "android": { "mode": "builtin", "command": "adb install -r \"{path}\"" },
-//         "alpine":  { "command": "..." },
+//         "android": { "mode": "builtin", "command": "adb install -r \"{path}\"", "openInTerminal": false },
+//         "alpine":  { "command": "...", "openInTerminal": false },
 //         "options": { "replace": true, "grant": false, "downgrade": false, "testPackages": false },
 //         "device": ""
 //       }

@@ -1,4 +1,4 @@
-﻿# Checks the install page and the settings page.
+# Checks the install page and the settings page.
 #
 #   .\ui_install.ps1              # Chinese UI (default follow-the-system here)
 #   .\ui_install.ps1 -Lang en
@@ -39,8 +39,8 @@ function Restore-Config {
 # application produced would mean re-serialising a document that contains escaped
 # quotes and a _readme block, and a broken edit silently falls back to the defaults
 # (which is exactly what made an earlier version of this test pass vacuously).
-function Set-InstallConfig([string]$androidMode, [string]$androidCommand) {
-    $android = [ordered]@{ mode = $androidMode }
+function Set-InstallConfig([string]$androidMode, [string]$androidCommand, [bool]$androidInTerminal = $false) {
+    $android = [ordered]@{ mode = $androidMode; openInTerminal = $androidInTerminal }
     if ($androidCommand) { $android.command = $androidCommand }
     $document = [ordered]@{
         language = "auto"
@@ -316,6 +316,37 @@ try {
     }
 }
 finally { Stop-App $app }
+# ------------------------------------------------- run in a terminal window
+# With openInTerminal the command is not captured into the viewer: each step is started
+# directly in a console window of its own (no shell in between), which is what makes an
+# interactive command usable. The command here writes a marker file and exits, so the
+# console closes by itself and the package is never touched - what the check reads is
+# the marker, plus the absence of an output window (that window is exactly what the
+# option is meant to replace). It has to be a real program: "echo" is a cmd builtin and
+# would need the shell this option deliberately does without.
+$marker = Join-Path $env:TEMP "apkinfo-terminal-marker.txt"
+Remove-Item $marker -ErrorAction SilentlyContinue
+$quote = "'"
+$terminalCommand = 'powershell -NoProfile -Command "Set-Content -LiteralPath ' + $quote + $marker + $quote +
+                   ' -Value TERMINAL-OK"'
+Set-InstallConfig "command" $terminalCommand $true
+$app = Start-App
+try {
+    $button = Toolbar-Button $app.Handle 4
+    Click-At $button.X $button.Y $app.Handle
+    $viewer = Take-OtherWindow $app.Process.Id $app.Handle
+    Check ($null -eq $viewer) "no output window opens when the command runs in a terminal"
+    $deadline = (Get-Date).AddSeconds(15)
+    while ((Get-Date) -lt $deadline -and -not (Test-Path $marker)) { Start-Sleep -Milliseconds 300 }
+    Check (Test-Path $marker) "the command ran in its own console window (marker file written)"
+    if (Test-Path $marker) {
+        $text = Get-Content $marker -Raw
+        Check ($text -match "TERMINAL-OK") "the console ran the configured command (got: '$text')"
+    }
+}
+finally { Stop-App $app }
+Remove-Item $marker -ErrorAction SilentlyContinue
+
 # --------------------------------------------- a script that ships next to the exe
 # {exe_dir} is for commands that call something in the program's own folder; the command
 # below runs a .cmd written next to ApkInfo.exe for the duration of this check.

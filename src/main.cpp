@@ -49,6 +49,7 @@
 #include "util/clipboard.h"
 #include "util/hash.h"
 #include "util/png_writer.h"
+#include "util/process.h"
 #include "util/text.h"
 
 namespace {
@@ -673,6 +674,7 @@ void apply_settings_chrome(SettingsWindow& window, const ViewState& state) {
     window.set_label_android_section(slint::SharedString(tr("Install button - Android packages")));
     window.set_label_android_mode(slint::SharedString(tr("Install method")));
     window.set_label_android_command(slint::SharedString(tr("Command line")));
+    window.set_label_in_terminal(slint::SharedString(tr("Run in a terminal window of its own")));
     window.set_label_alpine_section(slint::SharedString(tr("Install button - Alpine packages")));
     window.set_label_alpine_command(slint::SharedString(tr("Command line")));
     window.set_label_adb(slint::SharedString(tr("adb path (empty = search PATH and the SDK)")));
@@ -685,7 +687,9 @@ void apply_settings_chrome(SettingsWindow& window, const ViewState& state) {
     const apkinfo::install::Settings& settings = apkinfo::config().install;
     window.set_android_mode_index(settings.android_mode == apkinfo::install::Mode::Command ? 1 : 0);
     window.set_android_command(slint::SharedString(settings.android_command));
+    window.set_android_in_terminal(settings.android_in_terminal);
     window.set_alpine_command(slint::SharedString(settings.alpine_command));
+    window.set_alpine_in_terminal(settings.alpine_in_terminal);
     window.set_adb_path(slint::SharedString(settings.adb_path));
 
     int language_index = 0;
@@ -705,11 +709,20 @@ void apply_settings_chrome(SettingsWindow& window, const ViewState& state) {
         const std::string command =
             apkinfo::install::command_for_package(settings, state.document, state.adb_path, state.device);
         const bool alpine = state.document.kind == ContainerKind::AlpinePackage;
+        const bool in_terminal = alpine ? settings.alpine_in_terminal : settings.android_in_terminal;
         window.set_preview_text(slint::SharedString(command));
-        // A command is not run through a shell, so what works - and what needs an
-        // explicit cmd /c - is said right under the preview.
-        std::string note = tr("A command is started directly (no cmd.exe) in the working directory of APK Info. "
-                              "\"&&\" chains steps; pipes, redirection and %VAR% need \"cmd /c ...\".");
+        // What the command runs in decides what it can do, so it is said right under
+        // the preview: a captured run has no shell around it, a terminal run has a
+        // console instead - and nothing between the command and that console.
+        std::string note;
+        if (in_terminal) {
+            note = tr("Each step is started directly (no cmd.exe) in a terminal window of its own, so the "
+                      "command can ask questions there.") +
+                   " " + tr("The window closes when the command finishes - its output is not captured.");
+        } else {
+            note = tr("A command is started directly (no cmd.exe) in the working directory of APK Info. "
+                      "\"&&\" chains steps; pipes, redirection and %VAR% need \"cmd /c ...\".");
+        }
         if (alpine) {
             note += "\n" + tr("Alpine packages always use this command - the built-in installer is Android only.");
         } else if (state.document.kind == ContainerKind::AndroidSplitBundle) {
@@ -831,7 +844,9 @@ void run_install(std::shared_ptr<ViewState> state, slint::ComponentHandle<Instal
     }).detach();
 }
 
-// Runs the configured command line for whatever package is open.
+// Runs the configured command line for whatever package is open: captured into the
+// viewer window, or - when the settings ask for it - in a terminal window of its own,
+// which is the only way a command that asks questions can be used.
 void run_install_command(std::shared_ptr<ViewState> state, MainWindow* ui) {
     const apkinfo::install::Settings& settings = apkinfo::config().install;
     const std::string command =
@@ -840,6 +855,35 @@ void run_install_command(std::shared_ptr<ViewState> state, MainWindow* ui) {
         ui->set_status_text(slint::SharedString(tr("no install command is configured")));
         return;
     }
+
+    // The section that supplied the command also supplied its terminal option: an
+    // Alpine package always runs the Alpine command, an Android one only in command
+    // mode (the install page handles the built-in case).
+    const bool in_terminal = state->document.kind == ContainerKind::AlpinePackage ? settings.alpine_in_terminal
+                                                                                  : settings.android_in_terminal;
+    if (in_terminal) {
+        // Nothing is captured and no shell is involved: every step is started directly
+        // and given a console window of its own, so the command can talk to the user.
+        const std::vector<std::string> steps = apkinfo::install::split_steps(command);
+        ui->set_status_text(slint::SharedString(tr("the install command is running in a terminal window")));
+        MainWindow* window = ui;
+        std::thread([window, steps]() {
+            const apkinfo::process::ConsoleResult result = apkinfo::process::run_in_console(steps);
+            slint::invoke_from_event_loop([window, result]() {
+                if (!result.started) {
+                    window->set_status_text(
+                        slint::SharedString(tr("could not open a terminal") + ": " + result.error));
+                } else if (result.exit_code == 0) {
+                    window->set_status_text(slint::SharedString(tr("the install command finished")));
+                } else {
+                    window->set_status_text(slint::SharedString(
+                        tr("the install command failed with exit code ") + std::to_string(result.exit_code)));
+                }
+            });
+        }).detach();
+        return;
+    }
+
     ui->set_status_text(slint::SharedString(tr("running the install command…")));
 
     // The output goes into the viewer window, which already shows long selectable text.
@@ -1012,7 +1056,9 @@ void show_settings_window(std::shared_ptr<ViewState> state, slint::ComponentHand
 
         window->on_cancel_requested([window]() mutable { window->hide(); });
         window->on_android_command_edited([window](slint::SharedString text) { window->set_android_command(text); });
+        window->on_android_terminal_changed([window](bool value) { window->set_android_in_terminal(value); });
         window->on_alpine_command_edited([window](slint::SharedString text) { window->set_alpine_command(text); });
+        window->on_alpine_terminal_changed([window](bool value) { window->set_alpine_in_terminal(value); });
         window->on_adb_path_edited([window](slint::SharedString text) { window->set_adb_path(text); });
         window->on_save_requested([window, state, host]() mutable {
             const int language_index = window->get_language_index();
@@ -1026,7 +1072,9 @@ void show_settings_window(std::shared_ptr<ViewState> state, slint::ComponentHand
             config.install.android_mode = window->get_android_mode_index() == 1 ? apkinfo::install::Mode::Command
                                                                                 : apkinfo::install::Mode::Builtin;
             config.install.android_command = std::string(window->get_android_command());
+            config.install.android_in_terminal = window->get_android_in_terminal();
             config.install.alpine_command = std::string(window->get_alpine_command());
+            config.install.alpine_in_terminal = window->get_alpine_in_terminal();
             config.install.adb_path = std::string(window->get_adb_path());
             apkinfo::save_config();
 
